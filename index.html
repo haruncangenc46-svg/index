@@ -1,0 +1,1861 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Exelero - Web Tabanlı Excel</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- SheetJS (XLSX) CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- jsPDF CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <!-- jsPDF-AutoTable CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.1/jspdf.plugin.autotable.min.js"></script>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- PDF.js CDN (for PDF parsing) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117; /* Dark background */
+            color: #e6edf3; /* Light text for dark background */
+        }
+        .neon-glow {
+            box-shadow: 0 0 5px #0ff, 0 0 10px #0ff, 0 0 15px #0ff, 0 0 20px #0ff;
+        }
+        .neon-text {
+            color: #0ff;
+            text-shadow: 0 0 5px #0ff, 0 0 10px #0ff;
+        }
+        .neon-button {
+            background-color: #0ff;
+            color: #0d1117;
+            border: 1px solid #0ff;
+            transition: all 0.3s ease, box-shadow 0.3s ease;
+        }
+        .neon-button:hover {
+            background-color: transparent;
+            color: #0ff;
+            box-shadow: 0 0 5px #0ff, 0 0 10px #0ff, 0 0 20px #0ff;
+        }
+        .modal-overlay {
+            background-color: rgba(0, 0, 0, 0.7);
+        }
+        .modal-content {
+            background-color: #161b22;
+            border: 1px solid #0ff;
+            box-shadow: 0 0 15px #0ff;
+        }
+        .loading-overlay {
+            background-color: rgba(0, 0, 0, 0.8);
+        }
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top: 4px solid #0ff;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* Custom scrollbar for better aesthetics */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #161b22;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #0ff;
+            border-radius: 10px;
+            border: 2px solid #161b22;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #00e6e6;
+        }
+        /* Table row hover effect */
+        #dataTable tbody tr:hover {
+            background-color: #1e2a3a; /* Slightly lighter dark blue */
+            box-shadow: 0 0 8px rgba(0, 255, 255, 0.5); /* Subtle neon glow */
+            transition: background-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        /* Input focus effect */
+        input:focus, select:focus, textarea:focus {
+            border-color: #0ff;
+            box-shadow: 0 0 0 2px rgba(0, 255, 255, 0.5);
+        }
+        /* For summary modal tables to scroll if content is too long */
+        .summary-table-container {
+            max-height: 200px; /* Adjust as needed */
+            overflow-y: auto;
+            border: 1px solid #0ff;
+            border-radius: 0.375rem; /* rounded-md */
+        }
+        .summary-table-container table {
+            width: 100%; /* Ensure table takes full width of its container */
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+    <div id="loading-overlay" class="loading-overlay fixed inset-0 flex items-center justify-center z-50 hidden">
+        <div class="spinner"></div>
+        <p class="ml-4 text-lg text-white">Yükleniyor...</p>
+    </div>
+
+    <header class="bg-gray-900 p-4 shadow-lg flex items-center justify-between">
+        <h1 class="text-3xl font-bold neon-text">Exelero</h1>
+        <div class="flex items-center space-x-4">
+            <button id="fullscreenBtn" class="neon-button px-3 py-1 rounded-md text-sm font-semibold">Tam Ekran 🖥️</button>
+        </div>
+    </header>
+
+    <main class="flex-1 p-6 overflow-auto">
+        <div class="max-w-full mx-auto bg-gray-800 rounded-lg shadow-xl p-6 neon-glow animate-fade-in">
+            <!-- Kontrol Paneli -->
+            <div class="flex flex-wrap items-center justify-between mb-6 gap-4">
+                <div class="flex flex-wrap items-center gap-4">
+                    <button id="addRowBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Yeni Satır Ekle</button>
+
+                    <!-- İçe Aktar Buton Grubu -->
+                    <div class="relative group">
+                        <button class="neon-button px-4 py-2 rounded-md font-semibold">İçe Aktar</button>
+                        <div class="absolute hidden group-hover:block bg-gray-700 rounded-md shadow-lg py-1 z-10 min-w-[150px]">
+                            <input type="file" id="importCsvInput" accept=".csv" class="hidden">
+                            <button id="importCsvBtn" class="block w-full text-left px-4 py-2 text-sm text-white hover:bg-gray-600 rounded-md">CSV İçe Aktar</button>
+                            <input type="file" id="importXlsxInput" accept=".xlsx" class="hidden">
+                            <button id="importXlsxBtn" class="block w-full text-left px-4 py-2 text-sm text-white hover:bg-gray-600 rounded-md">Excel İçe Aktar</button>
+                        </div>
+                    </div>
+
+                    <!-- Dışa Aktar Buton Grubu -->
+                    <div class="relative group">
+                        <button class="neon-button px-4 py-2 rounded-md font-semibold">Dışa Aktar</button>
+                        <div class="absolute hidden group-hover:block bg-gray-700 rounded-md shadow-lg py-1 z-10 min-w-[150px]">
+                            <button id="exportCsvBtn" class="block w-full text-left px-4 py-2 text-sm text-white hover:bg-gray-600 rounded-md">CSV Dışa Aktar</button>
+                            <button id="exportXlsxBtn" class="block w-full text-left px-4 py-2 text-sm text-white hover:bg-gray-600 rounded-md">Excel Dışa Aktar</button>
+                            <button id="exportPdfBtn" class="block w-full text-left px-4 py-2 text-sm text-white hover:bg-gray-600 rounded-md">PDF Dışa Aktar</button>
+                        </div>
+                    </div>
+
+                    <button id="summarizeDataBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Veri Özeti 📊</button>
+                    <button id="openInvoiceRecognitionBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Faturadan Vaka Tanıma 🧾</button>
+                </div>
+                <div class="flex flex-wrap items-center gap-4">
+                    <input type="text" id="searchInput" placeholder="Ara..." class="p-2 rounded-md bg-gray-700 text-white border border-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                    <select id="filterColumnSelect" class="p-2 rounded-md bg-gray-700 text-white border border-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                        <option value="">Tüm Sütunlar</option>
+                    </select>
+                    <input type="text" id="filterValueInput" placeholder="Filtre değeri..." class="p-2 rounded-md bg-gray-700 text-white border border-gray-600 focus:outline-none focus:ring-2 focus:ring-cyan-500">
+                    <button id="applyFilterBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Filtrele</button>
+                    <button id="clearFilterBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Filtreyi Temizle</button>
+                </div>
+            </div>
+
+            <!-- Veri Tablosu -->
+            <div class="overflow-x-auto rounded-lg border border-gray-700 neon-glow">
+                <table id="dataTable" class="min-w-full divide-y divide-gray-700">
+                    <thead class="bg-gray-700">
+                        <tr id="tableHeaderRow">
+                            <!-- Headers will be inserted here by JS -->
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="divide-y divide-gray-700">
+                        <!-- Data rows will be inserted here by JS -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="noDataMessage" class="text-center text-gray-400 mt-8 text-lg hidden">
+                Henüz hiç veri yok. Yeni bir satır ekleyebilir veya CSV/Excel dosyası içe aktarabilirsiniz.
+            </div>
+        </div>
+    </main>
+
+    <!-- Satır Ekle/Düzenle Modalı -->
+    <div id="dataModal" class="modal-overlay fixed inset-0 flex items-center justify-center z-40 hidden">
+        <div class="modal-content p-8 rounded-lg w-full max-w-md">
+            <h2 id="modalTitle" class="text-2xl font-bold mb-6 text-center neon-text">Yeni Satır Ekle</h2>
+            <form id="dataForm" class="grid grid-cols-1 gap-4">
+                <!-- Form fields will be inserted here by JS -->
+                <div class="flex justify-end space-x-4 mt-6">
+                    <button type="button" id="cancelModalBtn" class="px-4 py-2 rounded-md font-semibold bg-gray-600 text-white hover:bg-gray-700 transition-colors">İptal</button>
+                    <button type="submit" class="neon-button px-4 py-2 rounded-md font-semibold">Kaydet</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Mesaj Modalı -->
+    <div id="messageModal" class="modal-overlay fixed inset-0 flex items-center justify-center z-40 hidden">
+        <div class="modal-content p-8 rounded-lg w-full max-w-sm text-center">
+            <p id="messageText" class="text-lg mb-6"></p>
+            <button id="closeMessageModalBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Tamam</button>
+        </div>
+    </div>
+
+    <!-- Fatura Tanıma Modalı -->
+    <div id="invoiceRecognitionModal" class="modal-overlay fixed inset-0 flex items-center justify-center z-40 hidden">
+        <div class="modal-content p-8 rounded-lg w-full max-w-lg">
+            <h2 class="text-2xl font-bold mb-6 text-center neon-text">Faturadan Vaka Tanıma</h2>
+            <div class="mb-4">
+                <label for="invoiceFileInput" class="block text-gray-300 text-sm font-bold mb-2">Fatura Görseli veya PDF Yükle (İsteğe Bağlı):</label>
+                <input type="file" id="invoiceFileInput" accept="image/*,.pdf" multiple class="shadow appearance-none border rounded w-full py-2 px-3 bg-gray-700 text-white leading-tight focus:outline-none focus:ring-2 focus:ring-cyan-500 border-gray-600">
+            </div>
+            <div class="mb-4">
+                <label for="invoiceTextInput" class="block text-gray-300 text-sm font-bold mb-2">Veya Fatura Metnini Buraya Yapıştır:</label>
+                <textarea id="invoiceTextInput" rows="6" class="shadow appearance-none border rounded w-full py-2 px-3 bg-gray-700 text-white leading-tight focus:outline-none focus:ring-2 focus:ring-cyan-500 border-gray-600" placeholder="Fatura numarasını ve ürünleri içeren metni buraya yapıştırın..."></textarea>
+            </div>
+            <div class="flex justify-end space-x-4 mt-6">
+                <button type="button" id="cancelInvoiceRecognitionBtn" class="px-4 py-2 rounded-md font-semibold bg-gray-600 text-white hover:bg-gray-700 transition-colors">İptal</button>
+                <button type="button" id="processInvoiceBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Analiz Et</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Veri Özeti Modalı -->
+    <div id="summaryModal" class="modal-overlay fixed inset-0 flex items-center justify-center z-40 hidden">
+        <div class="modal-content p-8 rounded-lg w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+            <h2 class="text-2xl font-bold mb-6 text-center neon-text">Veri Özeti ve İçgörüler</h2>
+            <div id="summaryContent" class="space-y-6">
+                <!-- Gemini Summary Text -->
+                <div class="bg-gray-700 p-4 rounded-md neon-glow-sm">
+                    <h3 class="text-xl font-semibold neon-text mb-2">Genel Bakış:</h3>
+                    <p id="geminiSummaryText" class="text-gray-200"></p>
+                </div>
+
+                <!-- Charts Section -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="bg-gray-700 p-4 rounded-md neon-glow-sm">
+                        <h3 class="text-xl font-semibold neon-text mb-2">Agentlara Göre Toplam Tutar</h3>
+                        <canvas id="agentAmountChart"></canvas>
+                    </div>
+                    <div class="bg-gray-700 p-4 rounded-md neon-glow-sm">
+                        <h3 class="text-xl font-semibold neon-text mb-2">Hastanelere Göre Toplam Tutar</h3>
+                        <canvas id="hospitalAmountChart"></canvas>
+                    </div>
+                    <div class="bg-gray-700 p-4 rounded-md neon-glow-sm col-span-1 md:col-span-2">
+                        <h3 class="text-xl font-semibold neon-text mb-2">Vaka/Tanı Frekansı</h3>
+                        <canvas id="diagnosisFrequencyChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Summary Tables Section -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="bg-gray-700 p-4 rounded-md neon-glow-sm">
+                        <h3 class="text-xl font-semibold neon-text mb-2">En Yüksek Tutara Sahip Agentlar</h3>
+                        <div class="summary-table-container">
+                            <table class="min-w-full text-sm text-gray-200">
+                                <thead>
+                                    <tr class="border-b border-gray-600">
+                                        <th class="py-2 text-left">Agent</th>
+                                        <th class="py-2 text-right">Tutar (TL)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="topAgentsTable">
+                                    <!-- Data will be inserted here -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="bg-gray-700 p-4 rounded-md neon-glow-sm">
+                        <h3 class="text-xl font-semibold neon-text mb-2">En Yüksek Tutara Sahip Hastaneler</h3>
+                        <div class="summary-table-container">
+                            <table class="min-w-full text-sm text-gray-200">
+                                <thead>
+                                    <tr class="border-b border-gray-600">
+                                        <th class="py-2 text-left">Hastane</th>
+                                        <th class="py-2 text-right">Tutar (TL)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="topHospitalsTable">
+                                    <!-- Data will be inserted here -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="flex justify-end space-x-4 mt-6">
+                <button type="button" id="closeSummaryModalBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Kapat</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Agent Analizi Modalı (Yeni) -->
+    <div id="agentAnalysisModal" class="modal-overlay fixed inset-0 flex items-center justify-center z-40 hidden">
+        <div class="modal-content p-8 rounded-lg w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+            <h2 class="text-2xl font-bold mb-6 text-center neon-text" id="agentAnalysisTitle">Agent Analizi</h2>
+            <div id="agentAnalysisContent" class="space-y-6">
+                <!-- Gemini Analysis Text -->
+                <div class="bg-gray-700 p-4 rounded-md neon-glow-sm">
+                    <h3 class="text-xl font-semibold neon-text mb-2">Genel Değerlendirme:</h3>
+                    <p id="geminiAgentAnalysisText" class="text-gray-200"></p>
+                </div>
+
+                <!-- Agent Specific Chart -->
+                <div class="bg-gray-700 p-4 rounded-md neon-glow-sm">
+                    <h3 class="text-xl font-semibold neon-text mb-2">Hastanelere Göre Tutar Dağılımı</h3>
+                    <canvas id="agentHospitalAmountChart"></canvas>
+                </div>
+
+                <!-- Agent Specific Summary Table -->
+                <div class="bg-gray-700 p-4 rounded-md neon-glow-sm">
+                    <h3 class="text-xl font-semibold neon-text mb-2">Agent Detayları</h3>
+                    <div class="summary-table-container">
+                        <table class="min-w-full text-sm text-gray-200">
+                            <thead>
+                                <tr class="border-b border-gray-600">
+                                    <th class="py-2 text-left">Metrik</th>
+                                    <th class="py-2 text-right">Değer</th>
+                                </tr>
+                            </thead>
+                            <tbody id="agentDetailsTable">
+                                <!-- Data will be inserted here -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="flex justify-end space-x-4 mt-6">
+                <button type="button" id="closeAgentAnalysisModalBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Kapat</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toplu Fatura Tanıma Sonuçları Modalı (YENİ) -->
+    <div id="bulkInvoiceResultsModal" class="modal-overlay fixed inset-0 flex items-center justify-center z-40 hidden">
+        <div class="modal-content p-8 rounded-lg w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+            <h2 class="text-2xl font-bold mb-6 text-center neon-text">Toplu Fatura Tanıma Sonuçları</h2>
+            <div id="bulkResultsContainer" class="space-y-4">
+                <!-- Tanınan faturalar buraya listelenecek -->
+            </div>
+            <div class="flex justify-end space-x-4 mt-6">
+                <button type="button" id="closeBulkResultsModalBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Kapat</button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Main Application Logic -->
+    <script type="module">
+        // --- Global Variables ---
+        const DATA_KEY = 'exelero_data'; // Key for localStorage
+        let currentData = []; // Stores the current filtered/sorted data being displayed
+        let originalData = []; // Stores the full dataset from localStorage
+        let currentEditDocId = null; // Stores the ID of the row being edited
+
+        // Unified column headers
+        const COLUMN_HEADERS = [
+            { key: 'TARİH', label: 'Tarih', type: 'date' },
+            { key: 'FATURA NO', label: 'Fatura No', type: 'text' },
+            { key: 'AGENT', label: 'Agent', type: 'text' },
+            { key: 'HASTANE', label: 'Hastane', type: 'text' },
+            { key: 'DR ADI', label: 'Dr Adı', type: 'text' },
+            { key: 'HASTA ADI', label: 'Hasta Adı', type: 'text' },
+            { key: 'VAKA/TANI', label: 'Vaka/Tanı', type: 'text' },
+            { key: 'MARKA', label: 'Marka', type: 'text' },
+            { key: 'TUTAR', label: 'Tutar', type: 'number' }
+        ];
+
+        // Initial data from the provided CSVs (combined and normalized)
+        const initialCsvData = [
+            // Data from VAKA LİSTESİ.xlsx - AGENTLAR.csv
+            { "TARİH": "2025-08-02", "FATURA NO": "", "AGENT": "ŞEVKET", "HASTANE": "KOŞUYOLU MEDİPOL", "DR ADI": "", "HASTA ADI": "", "VAKA/TANI": "PKP", "MARKA": "TIPMED", "TUTAR": "" },
+            { "TARİH": "2025-08-02", "FATURA NO": "", "AGENT": "ŞEVKET", "HASTANE": "KOŞUYOLU MEDİPOL", "DR ADI": "", "HASTA ADI": "", "VAKA/TANI": "GRİP+KABLO", "MARKA": "SAYAN+YERLİ", "TUTAR": "" },
+            { "TARİH": "2025-08-01", "FATURA NO": "", "AGENT": "ENDER", "HASTANE": "ÇAKMAK ERDEM", "DR ADI": "", "HASTA ADI": "ŞADİYE GÜNGÖR", "VAKA/TANI": "TDP", "MARKA": "SMİTH", "TUTAR": "52425" },
+            { "TARİH": "2025-08-01", "FATURA NO": "", "AGENT": "BURAK ORTHONET", "HASTANE": "BEYKOZ DEVLET", "DR ADI": "SİNAN KARACA", "HASTA ADI": "HATİCE TEMEL", "VAKA/TANI": "PFN ÇİVİ", "MARKA": "İMN", "TUTAR": "15850" },
+            { "TARİH": "2025-08-01", "FATURA NO": "", "AGENT": "BURAK ORTHONET", "HASTANE": "BEYKOZ DEVLET", "DR ADI": "AYKUT ÇELİK", "HASTA ADI": "SENA DEMİRCİ", "VAKA/TANI": "ELASTİC NAİL", "MARKA": "İMN", "TUTAR": "4210" },
+            { "TARİH": "2025-08-01", "FATURA NO": "", "AGENT": "BURAK ORTHONET", "HASTANE": "KARTAL KIZILAY", "DR ADI": "BUDAK SEÇKİN", "HASTA ADI": "AİŞE HÜMA KULCAN", "VAKA/TANI": "ELASTİC NAİL", "MARKA": "İMN", "TUTAR": "2105.47" },
+            // Data from VAKA LİSTESİ.xlsx - PLUS GRUP.csv (mapped to unified headers)
+            { "TARİH": "2025-08-01", "FATURA NO": "", "AGENT": "BÜLENT", "HASTANE": "OKAN ÜNİVERSİTESİ", "DR ADI": "HASAN HİLMİ MURATLI", "HASTA ADI": "ERTAN YILMAZ", "VAKA/TANI": "TİBİA ÇİVİSİ / PLAK", "MARKA": "İMD/VYT", "TUTAR": "21235.15" },
+            { "TARİH": "2025-08-01", "FATURA NO": "", "AGENT": "BÜLENT", "HASTANE": "GATA", "DR ADI": "", "HASTA ADI": "MEHMET AKİF ATMACA", "VAKA/TANI": "SAĞ DİZ", "MARKA": "SMİTH", "TUTAR": "52173" },
+            { "TARİH": "2025-08-01", "FATURA NO": "", "AGENT": "SEFA", "HASTANE": "GATA", "DR ADI": "", "HASTA ADI": "NİYAZİ ALTINIŞIK", "VAKA/TANI": "PARSİYEL KALÇA", "MARKA": "TIPMED", "TUTAR": "18733" },
+            { "TARİH": "2025-08-01", "FATURA NO": "", "AGENT": "BÜLENT", "HASTANE": "OKAN ÜNİVERSİTESİ", "DR ADI": "", "HASTA ADI": "", "VAKA/TANI": "", "MARKA": "", "TUTAR": "" }
+        ];
+
+        // DOM elements
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const tableHeaderRow = document.getElementById('tableHeaderRow');
+        const tableBody = document.getElementById('tableBody');
+        const addRowBtn = document.getElementById('addRowBtn');
+        const importCsvInput = document.getElementById('importCsvInput');
+        const importCsvBtn = document.getElementById('importCsvBtn');
+        const importXlsxInput = document.getElementById('importXlsxInput');
+        const importXlsxBtn = document.getElementById('importXlsxBtn');
+        const exportCsvBtn = document.getElementById('exportCsvBtn');
+        const exportXlsxBtn = document.getElementById('exportXlsxBtn');
+        const exportPdfBtn = document.getElementById('exportPdfBtn');
+        const summarizeDataBtn = document.getElementById('summarizeDataBtn');
+        const openInvoiceRecognitionBtn = document.getElementById('openInvoiceRecognitionBtn'); // New button
+        const searchInput = document.getElementById('searchInput');
+        const filterColumnSelect = document.getElementById('filterColumnSelect');
+        const filterValueInput = document.getElementById('filterValueInput');
+        const applyFilterBtn = document.getElementById('applyFilterBtn');
+        const clearFilterBtn = document.getElementById('clearFilterBtn');
+        const dataModal = document.getElementById('dataModal');
+        const modalTitle = document.getElementById('modalTitle');
+        const dataForm = document.getElementById('dataForm');
+        const cancelModalBtn = document.getElementById('cancelModalBtn');
+        const messageModal = document.getElementById('messageModal');
+        const messageText = document.getElementById('messageText');
+        const closeMessageModalBtn = document.getElementById('closeMessageModalBtn');
+        const noDataMessage = document.getElementById('noDataMessage');
+        const fullscreenBtn = document.getElementById('fullscreenBtn'); // Tam Ekran butonu
+
+        // Invoice Recognition Modal elements
+        const invoiceRecognitionModal = document.getElementById('invoiceRecognitionModal');
+        const invoiceFileInput = document.getElementById('invoiceFileInput'); // Changed from invoiceImageInput
+        const invoiceTextInput = document.getElementById('invoiceTextInput');
+        const cancelInvoiceRecognitionBtn = document.getElementById('cancelInvoiceRecognitionBtn');
+        const processInvoiceBtn = document.getElementById('processInvoiceBtn');
+
+        // Summary Modal elements
+        const summaryModal = document.getElementById('summaryModal');
+        const closeSummaryModalBtn = document.getElementById('closeSummaryModalBtn');
+        const geminiSummaryText = document.getElementById('geminiSummaryText');
+        const agentAmountChartCtx = document.getElementById('agentAmountChart').getContext('2d');
+        const hospitalAmountChartCtx = document.getElementById('hospitalAmountChart').getContext('2d');
+        const diagnosisFrequencyChartCtx = document.getElementById('diagnosisFrequencyChart').getContext('2d');
+        const topAgentsTable = document.getElementById('topAgentsTable');
+        const topHospitalsTable = document.getElementById('topHospitalsTable');
+
+        // Agent Analysis Modal elements (NEW)
+        const agentAnalysisModal = document.getElementById('agentAnalysisModal');
+        const closeAgentAnalysisModalBtn = document.getElementById('closeAgentAnalysisModalBtn');
+        const agentAnalysisTitle = document.getElementById('agentAnalysisTitle');
+        const geminiAgentAnalysisText = document.getElementById('geminiAgentAnalysisText');
+        const agentHospitalAmountChartCtx = document.getElementById('agentHospitalAmountChart').getContext('2d');
+        const agentDetailsTable = document.getElementById('agentDetailsTable');
+
+        // Toplu Fatura Tanıma Sonuçları Modalı elements (NEW)
+        const bulkInvoiceResultsModal = document.getElementById('bulkInvoiceResultsModal');
+        const closeBulkResultsModalBtn = document.getElementById('closeBulkResultsModalBtn');
+        const bulkResultsContainer = document.getElementById('bulkResultsContainer');
+
+
+        let agentAmountChartInstance = null;
+        let hospitalAmountChartInstance = null;
+        let diagnosisFrequencyChartInstance = null;
+        let agentHospitalAmountChartInstance = null; // New chart instance for agent analysis
+
+        // --- Utility Functions ---
+
+        /**
+         * Shows the loading overlay.
+         */
+        function showLoading() {
+            loadingOverlay.classList.remove('hidden');
+        }
+
+        /**
+         * Hides the loading overlay.
+         */
+        function hideLoading() {
+            loadingOverlay.classList.add('hidden');
+        }
+
+        /**
+         * Displays a custom message modal.
+         * @param {string} message - The message to display.
+         */
+        function showMessage(message) {
+            messageText.innerHTML = message; // Use innerHTML to allow for button injection
+            messageModal.classList.remove('hidden');
+        }
+
+        /**
+         * Hides the custom message modal.
+         */
+        function hideMessage() {
+            messageModal.classList.add('hidden');
+        }
+
+        /**
+         * Converts an array of objects to CSV format.
+         * @param {Array<Object>} data - The array of data objects.
+         * @param {Array<Object>} headers - The column headers with key and label.
+         * @returns {string} The CSV string.
+         */
+        function convertToCsv(data, headers) {
+            const headerRow = headers.map(h => `"${h.label.replace(/"/g, '""')}"`).join(',');
+            const dataRows = data.map(row =>
+                headers.map(h => {
+                    let value = row[h.key] || '';
+                    if (typeof value === 'string') {
+                        value = value.replace(/"/g, '""'); // Escape double quotes
+                    }
+                    return `"${value}"`;
+                }).join(',')
+            );
+            return [headerRow, ...dataRows].join('\n');
+        }
+
+        /**
+         * Parses CSV string into an array of objects.
+         * @param {string} csvString - The CSV data as a string.
+         * @param {Array<Object>} headers - The column headers with key and label.
+         * @returns {Array<Object>} An array of data objects.
+         */
+        function parseCsv(csvString, headers) {
+            const lines = csvString.split('\n').filter(line => line.trim() !== '');
+            if (lines.length === 0) return [];
+
+            const csvHeaders = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, '').replace(/""/g, '"'));
+            const data = [];
+
+            for (let i = 1; i < lines.length; i++) {
+                const values = lines[i].match(/(?:"[^"]*"|[^,])+/g); // Regex to handle commas within quotes
+                if (!values) continue;
+
+                const row = {};
+                headers.forEach(headerDef => {
+                    const headerIndex = csvHeaders.indexOf(headerDef.label);
+                    if (headerIndex !== -1 && values[headerIndex] !== undefined) {
+                        let value = values[headerIndex].trim().replace(/^"|"$/g, '').replace(/""/g, '"');
+                        if (headerDef.type === 'number') {
+                            row[headerDef.key] = value === '' ? '' : parseFloat(value); // Convert to number, handle empty/invalid
+                        } else if (headerDef.type === 'date') {
+                            row[headerDef.key] = value; // Keep as string, let input type="date" handle it
+                        } else {
+                            row[headerDef.key] = value;
+                        }
+                    } else {
+                        row[headerDef.key] = ''; // Ensure all expected keys are present
+                    }
+                });
+                data.push(row);
+            }
+            return data;
+        }
+
+        /**
+         * Converts a File object to a Base64 string.
+         * @param {File} file - The file to convert.
+         * @returns {Promise<string>} A promise that resolves with the Base64 string.
+         */
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result.split(',')[1]); // Get base64 part
+                reader.onerror = error => reject(error);
+                reader.readAsDataURL(file);
+            });
+        }
+
+        /**
+         * Extracts text from a PDF file using PDF.js.
+         * @param {File} file - The PDF file.
+         * @returns {Promise<string>} A promise that resolves with the extracted text.
+         */
+        async function extractTextFromPdf(file) {
+            const reader = new FileReader();
+            return new Promise((resolve, reject) => {
+                reader.onload = async (event) => {
+                    try {
+                        const pdfData = new Uint8Array(event.target.result);
+                        const loadingTask = pdfjsLib.getDocument({ data: pdfData });
+                        const pdf = await loadingTask.promise;
+                        let fullText = '';
+                        for (let i = 1; i <= pdf.numPages; i++) {
+                            const page = await pdf.getPage(i);
+                            const textContent = await page.getTextContent();
+                            fullText += textContent.items.map(item => item.str).join(' ') + '\n';
+                        }
+                        resolve(fullText);
+                    } catch (error) {
+                        reject(error);
+                    }
+                };
+                reader.onerror = (error) => reject(error);
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        /**
+         * Performs a fetch request with exponential backoff.
+         * @param {string} url - The URL to fetch.
+         * @param {Object} options - Fetch options.
+         * @param {number} retries - Number of retries.
+         * @param {number} delay - Initial delay in ms.
+         * @returns {Promise<Response>} The fetch response.
+         */
+        async function exponentialBackoffFetch(url, options, retries = 3, delay = 1000) {
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (!response.ok) {
+                        if (response.status === 429 && i < retries - 1) { // Too Many Requests
+                            await new Promise(resolve => setTimeout(resolve, delay * Math.pow(2, i)));
+                            continue;
+                        }
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    return response;
+                } catch (error) {
+                    if (i === retries - 1) throw error; // Re-throw if last retry
+                    await new Promise(resolve => setTimeout(resolve, delay * Math.pow(2, i)));
+                }
+            }
+        }
+
+        // --- Data Persistence (localStorage) ---
+
+        /**
+         * Saves the current state of originalData to localStorage.
+         */
+        function saveDataToLocalStorage() {
+            try {
+                localStorage.setItem(DATA_KEY, JSON.stringify(originalData));
+            } catch (error) {
+                console.error("Could not save data to localStorage:", error);
+                showMessage("Veri yerel depolamaya kaydedilemedi. Tarayıcı ayarlarınızı kontrol edin.");
+            }
+        }
+
+        /**
+         * Initializes the application data from localStorage or from initial sample data.
+         */
+        function initializeLocalData() {
+            showLoading();
+            try {
+                const savedData = localStorage.getItem(DATA_KEY);
+                if (savedData) {
+                    originalData = JSON.parse(savedData);
+                    console.log("Data loaded from localStorage.");
+                } else {
+                    // If no saved data, use the initial sample data and add unique IDs
+                    originalData = initialCsvData.map(row => ({
+                        ...row,
+                        id: crypto.randomUUID()
+                    }));
+                    saveDataToLocalStorage(); // Save the initial data to localStorage
+                    console.log("Initialized with sample data.");
+                }
+
+                if (originalData.length === 0) {
+                    noDataMessage.classList.remove('hidden');
+                } else {
+                    noDataMessage.classList.add('hidden');
+                }
+                applyFiltersAndSort(); // Render the initial data
+
+            } catch (error) {
+                console.error("Failed to initialize data:", error);
+                showMessage("Uygulama verileri başlatılamadı: " + error.message);
+                originalData = []; // Start with an empty slate on error
+            } finally {
+                hideLoading();
+            }
+        }
+
+        // --- Table Rendering ---
+
+        /**
+         * Renders the table headers.
+         */
+        function renderTableHeaders() {
+            tableHeaderRow.innerHTML = '';
+            COLUMN_HEADERS.forEach(header => {
+                const th = document.createElement('th');
+                th.className = 'px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider cursor-pointer hover:text-cyan-400 transition-colors';
+                th.textContent = header.label;
+                th.dataset.key = header.key;
+                th.addEventListener('click', () => sortTable(header.key));
+                tableHeaderRow.appendChild(th);
+            });
+            const actionsTh = document.createElement('th');
+            actionsTh.className = 'px-6 py-3 text-left text-xs font-medium text-gray-300 uppercase tracking-wider';
+            actionsTh.textContent = 'İşlemler';
+            tableHeaderRow.appendChild(actionsTh);
+        }
+
+        /**
+         * Renders the table body with the given data.
+         * @param {Array<Object>} dataToRender - The data to display in the table.
+         */
+        function renderTableBody(dataToRender) {
+            tableBody.innerHTML = '';
+            if (dataToRender.length === 0) {
+                noDataMessage.classList.remove('hidden');
+                return;
+            } else {
+                noDataMessage.classList.add('hidden');
+            }
+
+            dataToRender.forEach(rowData => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-gray-700 transition-colors duration-200';
+                tr.dataset.docId = rowData.id;
+
+                COLUMN_HEADERS.forEach(header => {
+                    const td = document.createElement('td');
+                    td.className = 'px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-200';
+                    td.textContent = rowData[header.key] || ''; // Display empty string for null/undefined
+                    tr.appendChild(td);
+                });
+
+                // Actions column
+                const actionsTd = document.createElement('td');
+                actionsTd.className = 'px-6 py-4 whitespace-nowrap text-sm font-medium flex flex-col sm:flex-row items-start sm:items-center space-y-2 sm:space-y-0 sm:space-x-2'; // Added flex and space-x
+
+                const editBtn = document.createElement('button');
+                editBtn.className = 'text-blue-400 hover:text-blue-600 transition-colors';
+                editBtn.textContent = 'Düzenle';
+                editBtn.addEventListener('click', () => openEditModal(rowData.id, rowData));
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'text-red-400 hover:text-red-600 transition-colors';
+                deleteBtn.textContent = 'Sil';
+                deleteBtn.addEventListener('click', () => confirmDelete(rowData.id));
+
+                const explainBtn = document.createElement('button');
+                explainBtn.className = 'text-green-400 hover:text-green-600 transition-colors';
+                explainBtn.textContent = 'Vaka Açıklaması ✨';
+                explainBtn.addEventListener('click', () => explainDiagnosis(rowData['VAKA/TANI']));
+
+                const agentAnalysisBtn = document.createElement('button');
+                agentAnalysisBtn.className = 'text-purple-400 hover:text-purple-600 transition-colors';
+                agentAnalysisBtn.textContent = 'Agent Analizi 🧑‍💻';
+                agentAnalysisBtn.addEventListener('click', () => analyzeAgentPerformance(rowData['AGENT']));
+
+                actionsTd.appendChild(editBtn);
+                actionsTd.appendChild(deleteBtn);
+                actionsTd.appendChild(explainBtn); // Add the new button
+                actionsTd.appendChild(agentAnalysisBtn); // Add agent analysis button
+                tr.appendChild(actionsTd);
+
+                tableBody.appendChild(tr);
+            });
+        }
+
+        /**
+         * Populates the filter column select dropdown.
+         */
+        function populateFilterColumns() {
+            filterColumnSelect.innerHTML = '<option value="">Tüm Sütunlar</option>';
+            COLUMN_HEADERS.forEach(header => {
+                const option = document.createElement('option');
+                option.value = header.key;
+                option.textContent = header.label;
+                filterColumnSelect.appendChild(option);
+            });
+        }
+
+        // --- CRUD Operations ---
+
+        /**
+         * Opens the modal for adding a new row.
+         */
+        function openAddModal() {
+            modalTitle.textContent = 'Yeni Satır Ekle';
+            dataForm.reset(); // Clear form
+            currentEditDocId = null;
+            renderFormFields({}); // Render empty fields
+            dataModal.classList.remove('hidden');
+        }
+
+        /**
+         * Opens the modal for editing an existing row.
+         * @param {string} docId - The unique ID of the row.
+         * @param {Object} rowData - The data for the row to edit.
+         */
+        function openEditModal(docId, rowData) {
+            modalTitle.textContent = 'Satırı Düzenle';
+            currentEditDocId = docId;
+            renderFormFields(rowData); // Render fields with existing data
+            dataModal.classList.remove('hidden');
+        }
+
+        /**
+         * Renders form fields dynamically based on COLUMN_HEADERS.
+         * @param {Object} data - The data to pre-fill the form (empty for new, existing for edit).
+         */
+        function renderFormFields(data) {
+            const formFieldsContainer = document.querySelector('#dataForm');
+            // Clear existing fields except for buttons
+            Array.from(formFieldsContainer.children).forEach(child => {
+                if (!child.classList.contains('flex') || !child.classList.contains('justify-end')) {
+                    child.remove();
+                }
+            });
+
+            COLUMN_HEADERS.forEach(header => {
+                const div = document.createElement('div');
+                div.className = 'mb-4';
+
+                const label = document.createElement('label');
+                label.htmlFor = header.key;
+                label.className = 'block text-gray-300 text-sm font-bold mb-2';
+                label.textContent = header.label;
+
+                let input;
+                if (header.type === 'date') {
+                    input = document.createElement('input');
+                    input.type = 'date';
+                } else if (header.type === 'number') {
+                    input = document.createElement('input');
+                    input.type = 'number';
+                    input.step = 'any'; // Allows decimal numbers
+                } else {
+                    input = document.createElement('input');
+                    input.type = 'text';
+                }
+
+                input.id = header.key;
+                input.name = header.key;
+                input.className = 'shadow appearance-none border rounded w-full py-2 px-3 bg-gray-700 text-white leading-tight focus:outline-none focus:ring-2 focus:ring-cyan-500 border-gray-600';
+                input.value = data[header.key] || '';
+
+                div.appendChild(label);
+                div.appendChild(input);
+                // Insert before the buttons div
+                formFieldsContainer.insertBefore(div, formFieldsContainer.lastElementChild);
+            });
+        }
+
+        /**
+         * Handles form submission for adding or updating data.
+         * @param {Event} event - The form submit event.
+         */
+        function handleFormSubmit(event) {
+            event.preventDefault();
+
+            const formData = {};
+            COLUMN_HEADERS.forEach(header => {
+                const input = document.getElementById(header.key);
+                if (input) {
+                    let value = input.value.trim();
+                    if (header.type === 'number') {
+                        // Store as number or empty string if not provided
+                        formData[header.key] = value === '' ? '' : parseFloat(value);
+                    } else {
+                        formData[header.key] = value;
+                    }
+                }
+            });
+
+            if (currentEditDocId) {
+                // Update existing item
+                const index = originalData.findIndex(item => item.id === currentEditDocId);
+                if (index !== -1) {
+                    originalData[index] = { ...originalData[index], ...formData };
+                    showMessage('Satır başarıyla güncellendi!');
+                }
+            } else {
+                // Add new item with a unique ID
+                formData.id = crypto.randomUUID();
+                originalData.push(formData);
+                showMessage('Yeni satır başarıyla eklendi!');
+            }
+
+            saveDataToLocalStorage();
+            applyFiltersAndSort();
+            dataModal.classList.add('hidden');
+        }
+
+        /**
+         * Confirms and deletes a row from the local data.
+         * @param {string} docId - The unique ID of the row to delete.
+         */
+        function confirmDelete(docId) {
+            // Using a custom modal for confirmation
+            messageText.innerHTML = `Bu satırı silmek istediğinizden emin misiniz?<br><br>
+                                     <div class="flex justify-center space-x-4 mt-4">
+                                         <button id="confirmDeleteBtn" class="neon-button px-4 py-2 rounded-md font-semibold">Evet</button>
+                                         <button id="cancelDeleteBtn" class="px-4 py-2 rounded-md font-semibold bg-gray-600 text-white hover:bg-gray-700 transition-colors">Hayır</button>
+                                     </div>`;
+            messageModal.classList.remove('hidden');
+
+            const confirmBtn = document.getElementById('confirmDeleteBtn');
+            const cancelBtn = document.getElementById('cancelDeleteBtn'); // FIX: Corrected ID
+
+            confirmBtn.onclick = () => {
+                const index = originalData.findIndex(item => item.id === docId);
+                if (index !== -1) {
+                    originalData.splice(index, 1);
+                    saveDataToLocalStorage();
+                    applyFiltersAndSort();
+                    showMessage('Satır başarıyla silindi!');
+                } else {
+                    showMessage('Hata: Silinecek satır bulunamadı.');
+                }
+                hideMessage();
+            };
+
+            cancelBtn.onclick = () => {
+                hideMessage();
+            };
+        }
+
+        // --- Import/Export Functions ---
+
+        /**
+         * Handles CSV file import.
+         * @param {Event} event - The file input change event.
+         */
+        function handleImportCsv(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            showLoading();
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const csvString = e.target.result;
+                    const parsedData = parseCsv(csvString, COLUMN_HEADERS);
+
+                    if (parsedData.length === 0) {
+                        showMessage("İçe aktarılacak veri bulunamadı veya dosya formatı hatalı.");
+                        return;
+                    }
+
+                    // Add new data with unique IDs
+                    const newData = parsedData.map(row => ({ ...row, id: crypto.randomUUID() }));
+                    originalData.push(...newData);
+
+                    saveDataToLocalStorage();
+                    applyFiltersAndSort();
+                    showMessage(`${parsedData.length} satır başarıyla içe aktarıldı!`);
+
+                } catch (error) {
+                    console.error("CSV içe aktarılırken hata oluştu:", error);
+                    showMessage("CSV içe aktarılırken hata oluştu: " + error.message);
+                } finally {
+                    hideLoading();
+                    importCsvInput.value = ''; // Clear the input
+                }
+            };
+            reader.onerror = () => {
+                showMessage("Dosya okuma hatası.");
+                hideLoading();
+            };
+            reader.readAsText(file);
+        }
+
+        /**
+         * Handles XLSX file import.
+         * @param {Event} event - The file input change event.
+         */
+        function handleImportXlsx(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            showLoading();
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    // Use cellDates option to attempt to parse dates automatically
+                    const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    const json = XLSX.utils.sheet_to_json(worksheet); // Get array of objects
+
+                    if (json.length === 0) {
+                        showMessage("İçe aktarılacak veri bulunamadı veya dosya formatı hatalı.");
+                        return;
+                    }
+
+                    // Map imported data to our COLUMN_HEADERS structure
+                    const parsedData = json.map(importedRow => {
+                        const newRow = {};
+                        COLUMN_HEADERS.forEach(headerDef => {
+                            // Find the corresponding column in the imported data (case-insensitive)
+                            const importedHeader = Object.keys(importedRow).find(h => h.toLowerCase() === headerDef.label.toLowerCase());
+                            const value = importedHeader ? importedRow[importedHeader] : '';
+
+                            if (value instanceof Date) {
+                                // If it's a date object, format it
+                                newRow[headerDef.key] = value.toISOString().split('T')[0];
+                            } else if (headerDef.type === 'number') {
+                                newRow[headerDef.key] = (value === '' || value === null) ? '' : parseFloat(value);
+                            } else {
+                                newRow[headerDef.key] = value || '';
+                            }
+                        });
+                        newRow.id = crypto.randomUUID(); // Add a unique ID
+                        return newRow;
+                    });
+
+                    if (parsedData.length === 0) {
+                        showMessage("Eşleşen sütun bulunamadı veya dosya boş.");
+                        return;
+                    }
+
+                    originalData.push(...parsedData);
+                    saveDataToLocalStorage();
+                    applyFiltersAndSort();
+                    showMessage(`${parsedData.length} satır başarıyla Excel'den içe aktarıldı!`);
+
+                } catch (error) {
+                    console.error("XLSX içe aktarılırken hata oluştu:", error);
+                    showMessage("Excel içe aktarılırken hata oluştu: " + error.message);
+                } finally {
+                    hideLoading();
+                    importXlsxInput.value = ''; // Clear the input
+                }
+            };
+            reader.onerror = () => {
+                showMessage("Dosya okuma hatası.");
+                hideLoading();
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        /**
+         * Handles CSV file export.
+         */
+        function handleExportCsv() {
+            if (currentData.length === 0) {
+                showMessage("Dışa aktarılacak veri bulunamadı.");
+                return;
+            }
+            const csv = convertToCsv(currentData, COLUMN_HEADERS);
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = 'exelero_veri.csv';
+            link.click();
+            URL.revokeObjectURL(link.href);
+            showMessage("Veri başarıyla CSV olarak dışa aktarıldı!");
+        }
+
+        /**
+         * Handles XLSX file export.
+         */
+        function handleExportXlsx() {
+            if (currentData.length === 0) {
+                showMessage("Dışa aktarılacak veri bulunamadı.");
+                return;
+            }
+
+            const ws_data = [COLUMN_HEADERS.map(h => h.label)]; // Header row
+            currentData.forEach(row => {
+                const rowArray = COLUMN_HEADERS.map(h => row[h.key]);
+                ws_data.push(rowArray);
+            });
+
+            const ws = XLSX.utils.aoa_to_sheet(ws_data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Exelero Veri");
+            XLSX.writeFile(wb, "exelero_veri.xlsx");
+            showMessage("Veri başarıyla Excel olarak dışa aktarıldı!");
+        }
+
+        /**
+         * Handles PDF file export.
+         */
+        function handleExportPdf() {
+            if (currentData.length === 0) {
+                showMessage("Dışa aktarılacak veri bulunamadı.");
+                return;
+            }
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+
+            const headers = COLUMN_HEADERS.map(h => h.label);
+            const data = currentData.map(row => COLUMN_HEADERS.map(h => String(row[h.key] || '')));
+
+            doc.text("Exelero Veri Raporu", 14, 15);
+            doc.autoTable({
+                head: [headers],
+                body: data,
+                startY: 20,
+                theme: 'striped',
+                styles: {
+                    font: 'Inter', // Use Inter font if loaded in jsPDF, otherwise default
+                    fontSize: 8,
+                    cellPadding: 2,
+                    valign: 'middle',
+                    halign: 'left'
+                },
+                headStyles: {
+                    fillColor: [13, 17, 23], // Dark background
+                    textColor: [0, 255, 255], // Neon text
+                    fontStyle: 'bold'
+                },
+                bodyStyles: {
+                    fillColor: [22, 27, 34], // Slightly lighter dark background
+                    textColor: [230, 237, 243] // Light text
+                },
+                alternateRowStyles: {
+                    fillColor: [30, 42, 58] // Even lighter dark background for stripes
+                },
+                columnStyles: {
+                    // Example specific column styling
+                    // 0: { cellWidth: 20 }, // TARİH
+                    // 1: { cellWidth: 25 }, // FATURA NO
+                }
+            });
+
+            doc.save("exelero_veri.pdf");
+            showMessage("Veri başarıyla PDF olarak dışa aktarıldı!");
+        }
+
+
+        // --- Search, Filter, Sort Functions ---
+
+        let currentSortColumn = null;
+        let currentSortDirection = 'asc'; // 'asc' or 'desc'
+
+        /**
+         * Sorts the table data by a given column.
+         * @param {string} columnKey - The key of the column to sort by.
+         */
+        function sortTable(columnKey) {
+            if (currentSortColumn === columnKey) {
+                currentSortDirection = currentSortDirection === 'asc' ? 'desc' : 'asc';
+            } else {
+                currentSortColumn = columnKey;
+                currentSortDirection = 'asc';
+            }
+
+            applyFiltersAndSort(); // Re-apply filters and then sort
+        }
+
+        /**
+         * Applies current filters and sort order to the original data and renders the table.
+         */
+        function applyFiltersAndSort() {
+            let filteredData = [...originalData];
+
+            const searchTerm = searchInput.value.toLowerCase();
+            const filterColumn = filterColumnSelect.value;
+            const filterValue = filterValueInput.value.toLowerCase();
+
+            // Apply search
+            if (searchTerm) {
+                filteredData = filteredData.filter(row =>
+                    Object.values(row).some(value =>
+                        String(value).toLowerCase().includes(searchTerm)
+                    )
+                );
+            }
+
+            // Apply column filter
+            if (filterColumn && filterValue) {
+                filteredData = filteredData.filter(row =>
+                    String(row[filterColumn]).toLowerCase().includes(filterValue)
+                );
+            }
+
+            // Apply sort
+            if (currentSortColumn) {
+                const headerDef = COLUMN_HEADERS.find(h => h.key === currentSortColumn);
+                if (headerDef) {
+                    filteredData.sort((a, b) => {
+                        const valA = a[currentSortColumn];
+                        const valB = b[currentSortColumn];
+
+                        let comparison = 0;
+                        if (headerDef.type === 'number') {
+                            const numA = parseFloat(valA);
+                            const numB = parseFloat(valB);
+                            if (!isNaN(numA) && !isNaN(numB)) {
+                                comparison = numA - numB;
+                            } else if (isNaN(numA) && !isNaN(numB)) {
+                                comparison = 1; // Empty/invalid numbers go to the end
+                            } else if (!isNaN(numA) && isNaN(numB)) {
+                                comparison = -1;
+                            } else {
+                                comparison = 0;
+                            }
+                        } else if (headerDef.type === 'date') {
+                            const dateA = new Date(valA);
+                            const dateB = new Date(valB);
+                            if (!isNaN(dateA) && !isNaN(dateB)) {
+                                comparison = dateA.getTime() - dateB.getTime();
+                            } else if (isNaN(dateA) && !isNaN(dateB)) {
+                                comparison = 1;
+                            } else if (!isNaN(dateA) && isNaN(dateB)) {
+                                comparison = -1;
+                            } else {
+                                comparison = 0;
+                            }
+                        } else {
+                            comparison = String(valA).localeCompare(String(valB), 'tr', { sensitivity: 'base' });
+                        }
+
+                        return currentSortDirection === 'asc' ? comparison : -comparison;
+                    });
+                }
+            }
+
+            currentData = filteredData; // Update current data after all operations
+            renderTableBody(currentData);
+        }
+
+        // --- Gemini API Integration ---
+
+        /**
+         * Explains a medical diagnosis/case using the Gemini API.
+         * @param {string} diagnosisText - The medical term or diagnosis to explain.
+         */
+        async function explainDiagnosis(diagnosisText) {
+            if (!diagnosisText || diagnosisText.trim() === '') {
+                showMessage("Açıklanacak bir 'Vaka/Tanı' bulunamadı.");
+                return;
+            }
+
+            showLoading();
+            try {
+                const prompt = `Explain the medical term/diagnosis: "${diagnosisText}" in a concise and easy-to-understand manner, in Turkish. Avoid overly technical jargon and keep it brief, suitable for a general audience.`;
+                let chatHistory = [{ role: "user", parts: [{ text: prompt }] }];
+
+                const payload = { contents: chatHistory };
+                const apiKey = "AIzaSyDupbImeGQm3DfSukdyCqcU9GlgCfTrf1c"; // Sizin Gemini API anahtarınız
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                const response = await exponentialBackoffFetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+
+                if (result.candidates && result.candidates.length > 0 &&
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    const explanation = result.candidates[0].content.parts[0].text;
+                    showMessage(`<strong>${diagnosisText} Açıklaması:</strong><br><br>${explanation}`);
+                } else {
+                    showMessage("Açıklama alınamadı. Lütfen daha sonra tekrar deneyin veya farklı bir terim girin.");
+                    console.error("Gemini API'den beklenmedik yanıt yapısı:", result);
+                }
+            } catch (error) {
+                console.error("Vaka açıklaması alınırken hata oluştu:", error);
+                showMessage("Vaka açıklaması alınırken bir hata oluştu: " + error.message);
+            } finally {
+                hideLoading();
+            }
+        }
+
+        /**
+         * Summarizes the entire dataset using the Gemini API based on aggregated data.
+         */
+        async function summarizeData() {
+            if (currentData.length === 0) {
+                showMessage("Özetlenecek veri bulunamadı.");
+                return;
+            }
+
+            showLoading();
+            try {
+                // Aggregate data for charts and tables
+                const agentAmounts = {};
+                const hospitalAmounts = {};
+                const diagnosisCounts = {};
+                let totalAmount = 0;
+
+                currentData.forEach(row => {
+                    const agent = row['AGENT'];
+                    const hospital = row['HASTANE'];
+                    const diagnosis = row['VAKA/TANI'];
+                    const amount = parseFloat(row['TUTAR']) || 0;
+
+                    totalAmount += amount;
+
+                    if (agent) agentAmounts[agent] = (agentAmounts[agent] || 0) + amount;
+                    if (hospital) hospitalAmounts[hospital] = (hospitalAmounts[hospital] || 0) + amount;
+                    if (diagnosis) diagnosisCounts[diagnosis] = (diagnosisCounts[diagnosis] || 0) + 1;
+                });
+
+                // Prepare data for charts
+                const agentLabels = Object.keys(agentAmounts);
+                const agentData = Object.values(agentAmounts);
+
+                const hospitalLabels = Object.keys(hospitalAmounts);
+                const hospitalData = Object.values(hospitalAmounts);
+
+                const diagnosisLabels = Object.keys(diagnosisCounts);
+                const diagnosisData = Object.values(diagnosisCounts);
+
+                // Destroy existing chart instances if they exist
+                if (agentAmountChartInstance) agentAmountChartInstance.destroy();
+                if (hospitalAmountChartInstance) hospitalAmountChartInstance.destroy();
+                if (diagnosisFrequencyChartInstance) diagnosisFrequencyChartInstance.destroy();
+
+                // Render Agent Amount Chart
+                agentAmountChartInstance = new Chart(agentAmountChartCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: agentLabels,
+                        datasets: [{
+                            label: 'Toplam Tutar (TL)',
+                            data: agentData,
+                            backgroundColor: 'rgba(0, 255, 255, 0.6)', // Neon cyan
+                            borderColor: 'rgba(0, 255, 255, 1)',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                ticks: { color: '#e6edf3' },
+                                grid: { color: 'rgba(255,255,255,0.1)' }
+                            },
+                            x: {
+                                ticks: { color: '#e6edf3' },
+                                grid: { color: 'rgba(255,255,255,0.1)' }
+                            }
+                        },
+                        plugins: {
+                            legend: { labels: { color: '#e6edf3' } }
+                        }
+                    }
+                });
+
+                // Render Hospital Amount Chart
+                hospitalAmountChartInstance = new Chart(hospitalAmountChartCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: hospitalLabels,
+                        datasets: [{
+                            label: 'Toplam Tutar (TL)',
+                            data: hospitalData,
+                            backgroundColor: 'rgba(255, 0, 255, 0.6)', // Neon magenta
+                            borderColor: 'rgba(255, 0, 255, 1)',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                ticks: { color: '#e6edf3' },
+                                grid: { color: 'rgba(255,255,255,0.1)' }
+                            },
+                            x: {
+                                ticks: { color: '#e6edf3' },
+                                grid: { color: 'rgba(255,255,255,0.1)' }
+                            }
+                        },
+                        plugins: {
+                            legend: { labels: { color: '#e6edf3' } }
+                        }
+                    }
+                });
+
+                // Render Diagnosis Frequency Chart
+                diagnosisFrequencyChartInstance = new Chart(diagnosisFrequencyChartCtx, {
+                    type: 'pie',
+                    data: {
+                        labels: diagnosisLabels,
+                        datasets: [{
+                            label: 'Vaka Sayısı',
+                            data: diagnosisData,
+                            backgroundColor: [
+                                'rgba(0, 255, 255, 0.8)', // Cyan
+                                'rgba(255, 0, 255, 0.8)', // Magenta
+                                'rgba(255, 255, 0, 0.8)', // Yellow
+                                'rgba(0, 255, 0, 0.8)',   // Green
+                                'rgba(255, 165, 0, 0.8)', // Orange
+                                'rgba(128, 0, 128, 0.8)'  // Purple
+                            ],
+                            borderColor: '#161b22',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { labels: { color: '#e6edf3' } }
+                        }
+                    }
+                });
+
+                // Prepare data for summary tables
+                const topAgents = Object.entries(agentAmounts)
+                    .sort(([, amountA], [, amountB]) => amountB - amountA)
+                    .slice(0, 5); // Top 5
+                const topHospitals = Object.entries(hospitalAmounts)
+                    .sort(([, amountA], [, amountB]) => amountB - amountA)
+                    .slice(0, 5); // Top 5
+
+                // Populate Top Agents Table
+                topAgentsTable.innerHTML = '';
+                topAgents.forEach(([agent, amount]) => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `<td class="py-2 text-left">${agent}</td><td class="py-2 text-right">${amount.toFixed(2)} TL</td>`;
+                    topAgentsTable.appendChild(tr);
+                });
+                if (topAgents.length === 0) {
+                    topAgentsTable.innerHTML = '<tr><td colspan="2" class="py-2 text-center text-gray-400">Veri yok</td></tr>';
+                }
+
+                // Populate Top Hospitals Table
+                topHospitalsTable.innerHTML = '';
+                topHospitals.forEach(([hospital, amount]) => {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `<td class="py-2 text-left">${hospital}</td><td class="py-2 text-right">${amount.toFixed(2)} TL</td>`;
+                    topHospitalsTable.appendChild(tr);
+                });
+                if (topHospitals.length === 0) {
+                    topHospitalsTable.innerHTML = '<tr><td colspan="2" class="py-2 text-center text-gray-400">Veri yok</td></tr>';
+                }
+
+                // Prepare prompt for Gemini summary text
+                const prompt = `Aşağıdaki tıbbi vaka verilerinin özetini ve anahtar içgörülerini Türkçe olarak analiz et ve sun. Veriler şunları içeriyor:\n
+                - Toplam Kayıt Sayısı: ${currentData.length}
+                - Toplam Tutar: ${totalAmount.toFixed(2)} TL
+                - En Yüksek Tutara Sahip Agentlar (İlk 5): ${topAgents.map(([a, amt]) => `${a} (${amt.toFixed(2)} TL)`).join(', ') || 'Yok'}
+                - En Yüksek Tutara Sahip Hastaneler (İlk 5): ${topHospitals.map(([h, amt]) => `${h} (${amt.toFixed(2)} TL)`).join(', ') || 'Yok'}
+                - En Sık Görülen Vakalar/Tanılar (İlk 5): ${Object.entries(diagnosisCounts).sort(([, c1], [, c2]) => c2 - c1).slice(0, 5).map(([d, c]) => `${d} (${c} kez)`).join(', ') || 'Yok'}
+
+                Bu özet verileri kullanarak, genel eğilimleri, en önemli katkıda bulunanları veya dikkat çeken noktaları vurgulayan kısa ve bilgilendirici bir metin oluştur.`;
+
+                let chatHistory = [{ role: "user", parts: [{ text: prompt }] }];
+
+                const payload = { contents: chatHistory };
+                const apiKey = "AIzaSyDupbImeGQm3DfSukdyCqcU9GlgCfTrf1c"; // Sizin Gemini API anahtarınız
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                const response = await exponentialBackoffFetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+
+                if (result.candidates && result.candidates.length > 0 &&
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    geminiSummaryText.textContent = result.candidates[0].content.parts[0].text;
+                } else {
+                    showMessage("Veri özeti alınamadı. Lütfen daha sonra tekrar deneyin.");
+                    console.error("Gemini API'den beklenmedik yanıt yapısı:", result);
+                }
+
+                summaryModal.classList.remove('hidden'); // Show summary modal
+            } catch (error) {
+                console.error("Veri özeti alınırken veya grafik oluşturulurken hata oluştu:", error);
+                showMessage("Veri özeti alınırken bir hata oluştu: " + error.message);
+            } finally {
+                hideLoading();
+            }
+        }
+
+        /**
+         * Opens the modal for invoice recognition.
+         */
+        function openInvoiceRecognitionModal() {
+            invoiceFileInput.value = ''; // Clear previous file
+            invoiceTextInput.value = ''; // Clear previous text
+            invoiceRecognitionModal.classList.remove('hidden');
+        }
+
+        /**
+         * Processes the invoice content (image or text) using Gemini API to extract info and suggest case.
+         * Now handles multiple files and shows results in a new modal.
+         */
+        async function processInvoiceForCaseRecognition() {
+            const files = invoiceFileInput.files;
+            const invoiceText = invoiceTextInput.value.trim();
+
+            if (files.length === 0 && !invoiceText) {
+                showMessage("Lütfen bir fatura görseli veya PDF yükleyin ya da fatura metnini girin.");
+                return;
+            }
+
+            showLoading();
+            invoiceRecognitionModal.classList.add('hidden'); // Hide recognition modal
+
+            const recognizedInvoices = []; // To store results for bulk display
+
+            try {
+                // Process text input first if available
+                if (invoiceText) {
+                    const result = await callGeminiForInvoiceRecognition({ text: invoiceText });
+                    recognizedInvoices.push({ data: result, fileName: "Metin Girişi", success: true });
+                }
+
+                // Process files
+                for (const file of files) {
+                    try {
+                        let requestData = {};
+                        if (file.type.startsWith('image/')) {
+                            const base64ImageData = await fileToBase64(file);
+                            requestData = { image: base64ImageData, mimeType: file.type };
+                        } else if (file.type === 'application/pdf') {
+                            const pdfText = await extractTextFromPdf(file);
+                            requestData = { text: pdfText };
+                        } else {
+                            recognizedInvoices.push({ fileName: file.name, success: false, error: "Desteklenmeyen dosya türü." });
+                            continue; // Skip to next file
+                        }
+
+                        const result = await callGeminiForInvoiceRecognition(requestData);
+                        recognizedInvoices.push({ data: result, fileName: file.name, success: true });
+
+                    } catch (fileError) {
+                        console.error(`Fatura ${file.name} işlenirken hata oluştu:`, fileError);
+                        recognizedInvoices.push({ fileName: file.name, success: false, error: fileError.message });
+                    }
+                }
+
+                renderBulkInvoiceResults(recognizedInvoices); // Show results in the new modal
+
+            } catch (error) {
+                console.error("Fatura tanıma sırasında genel hata oluştu:", error);
+                showMessage("Fatura tanıma sırasında bir hata oluştu: " + error.message);
+            } finally {
+                hideLoading();
+            }
+        }
+
+        /**
+         * Calls Gemini API for invoice recognition.
+         * @param {object} data - Contains either 'image' (base64) and 'mimeType' or 'text'.
+         * @returns {Promise<object>} Recognized data from Gemini.
+         */
+        async function callGeminiForInvoiceRecognition(data) {
+            let chatHistory = [];
+            const prompt = `Aşağıdaki fatura içeriğinden (görsel veya metin), şu bilgileri çıkarın:
+            - Fatura Tarihi (YYYY-MM-DD formatında)
+            - Fatura Numarası
+            - Hastane Adı
+            - Hasta Adı (genellikle faturanın en altında yazar)
+            - Ürünlerin Markası (faturadaki ürün listesinden, mümkünse UBB numaralarını kullanarak daha doğru marka tespiti yapın)
+            - Mal Hizmet Toplam Tutarı (faturada "Mal Hizmet Toplam Tutarı" veya "Toplam Tutar (KDV Hariç)" gibi ifadelerin karşısındaki tutarı alın. Sadece KDV hariç tutarı, ondalık ayırıcı olarak nokta kullanarak bir sayı olarak döndürün. Örneğin: 12345.67)
+            - Bu ürünlere dayanarak en olası 'Vaka/Tanı' (tıbbi terim olarak)
+
+            Yanıtı JSON formatında şu anahtarlarla sağlayın: "TARİH", "FATURA NO", "HASTANE", "HASTA ADI", "MARKA", "TUTAR", "VAKA/TANI". Eğer bir bilgi bulunamazsa ilgili alanı boş bırakın.`;
+
+            if (data.image) {
+                chatHistory.push({
+                    role: "user",
+                    parts: [
+                        { text: prompt },
+                        {
+                            inlineData: {
+                                mimeType: data.mimeType,
+                                data: data.image
+                            }
+                        }
+                    ]
+                });
+            } else if (data.text) {
+                chatHistory.push({ role: "user", parts: [{ text: `${prompt}\n\nFatura Metni:\n${data.text}` }] });
+            } else {
+                throw new Error("Geçersiz fatura verisi sağlandı.");
+            }
+
+            const payload = {
+                contents: chatHistory,
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: {
+                        type: "OBJECT",
+                        properties: {
+                            "TARİH": { "type": "STRING" },
+                            "FATURA NO": { "type": "STRING" },
+                            "HASTANE": { "type": "STRING" },
+                            "HASTA ADI": { "type": "STRING" },
+                            "MARKA": { "type": "STRING" },
+                            "TUTAR": { "type": "NUMBER" },
+                            "VAKA/TANI": { "type": "STRING" }
+                        },
+                        "propertyOrdering": ["TARİH", "FATURA NO", "HASTANE", "HASTA ADI", "MARKA", "TUTAR", "VAKA/TANI"]
+                    }
+                }
+            };
+
+            const apiKey = "AIzaSyDupbImeGQm3DfSukdyCqcU9GlgCfTrf1c"; // Sizin Gemini API anahtarınız
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+            const response = await exponentialBackoffFetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const result = await response.json();
+
+            if (result.candidates && result.candidates.length > 0 &&
+                result.candidates[0].content && result.candidates[0].content.parts &&
+                result.candidates[0].content.parts.length > 0) {
+                const jsonString = result.candidates[0].content.parts[0].text;
+                return JSON.parse(jsonString);
+            } else {
+                console.error("Gemini API'den beklenmedik yanıt yapısı:", result);
+                throw new Error("Yapay zeka analizinden geçersiz yanıt.");
+            }
+        }
+
+        /**
+         * Renders the results of bulk invoice recognition in a new modal.
+         * @param {Array<object>} results - Array of recognized invoice data.
+         */
+        function renderBulkInvoiceResults(results) {
+            bulkResultsContainer.innerHTML = '';
+            if (results.length === 0) {
+                bulkResultsContainer.innerHTML = '<p class="text-center text-gray-400">Hiç fatura tanınamadı veya işlenirken hata oluştu.</p>';
+            } else {
+                results.forEach((item, index) => {
+                    const div = document.createElement('div');
+                    div.className = 'bg-gray-800 p-4 rounded-md neon-glow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-3';
+
+                    if (item.success) {
+                        div.innerHTML = `
+                            <div>
+                                <p class="text-cyan-400 font-semibold">Fatura ${index + 1}: ${item.fileName}</p>
+                                <p><strong>Fatura No:</strong> ${item.data['FATURA NO'] || 'Yok'}</p>
+                                <p><strong>Vaka/Tanı:</strong> ${item.data['VAKA/TANI'] || 'Yok'}</p>
+                                <p><strong>Tutar:</strong> ${item.data['TUTAR'] ? `${item.data['TUTAR'].toFixed(2)} TL` : 'Yok'}</p>
+                                <p class="text-xs text-gray-400">Diğer Tanınanlar: Tarih: ${item.data['TARİH'] || 'Yok'}, Hastane: ${item.data['HASTANE'] || 'Yok'}, Hasta: ${item.data['HASTA ADI'] || 'Yok'}, Marka: ${item.data['MARKA'] || 'Yok'}</p>
+                            </div>
+                            <button class="neon-button px-3 py-1 rounded-md font-semibold text-sm add-recognized-invoice-btn">Tabloya Ekle</button>
+                        `;
+                        const addButton = div.querySelector('.add-recognized-invoice-btn');
+                        addButton.addEventListener('click', () => {
+                            openAddModal(); // Open main data modal
+                            // Pre-fill the form with recognized data
+                            document.getElementById('TARİH').value = item.data['TARİH'] || '';
+                            document.getElementById('FATURA NO').value = item.data['FATURA NO'] || '';
+                            document.getElementById('HASTANE').value = item.data['HASTANE'] || '';
+                            document.getElementById('HASTA ADI').value = item.data['HASTA ADI'] || '';
+                            document.getElementById('MARKA').value = item.data['MARKA'] || '';
+                            document.getElementById('TUTAR').value = item.data['TUTAR'] || '';
+                            document.getElementById('VAKA/TANI').value = item.data['VAKA/TANI'] || '';
+                            bulkInvoiceResultsModal.classList.add('hidden'); // Close bulk results modal
+                        });
+                    } else {
+                        div.innerHTML = `
+                            <div>
+                                <p class="text-red-400 font-semibold">Fatura ${index + 1}: ${item.fileName} (Hata)</p>
+                                <p class="text-red-300 text-sm">İşlenirken hata oluştu: ${item.error || 'Bilinmeyen Hata'}</p>
+                            </div>
+                        `;
+                    }
+                    bulkResultsContainer.appendChild(div);
+                });
+            }
+            bulkInvoiceResultsModal.classList.remove('hidden'); // Show the results modal
+        }
+
+
+        /**
+         * Analyzes the performance of a specific agent using the Gemini API.
+         * @param {string} agentName - The name of the agent to analyze.
+         */
+        async function analyzeAgentPerformance(agentName) {
+            if (!agentName || agentName.trim() === '') {
+                showMessage("Analiz edilecek bir Agent adı bulunamadı.");
+                return;
+            }
+
+            const agentData = originalData.filter(row => row['AGENT'] === agentName);
+
+            if (agentData.length === 0) {
+                showMessage(`"${agentName}" adlı agent için veri bulunamadı.`);
+                return;
+            }
+
+            showLoading();
+            try {
+                const totalCases = agentData.length;
+                const totalAmount = agentData.reduce((sum, row) => sum + (parseFloat(row['TUTAR']) || 0), 0);
+                const averageAmountPerCase = totalCases > 0 ? (totalAmount / totalCases) : 0;
+                const uniqueHospitals = [...new Set(agentData.map(row => row['HASTANE']).filter(Boolean))];
+                const uniqueDiagnoses = [...new Set(agentData.map(row => row['VAKA/TANI']).filter(Boolean))];
+
+                const prompt = `Aşağıdaki verilere dayanarak "${agentName}" adlı agent'ın performansını Türkçe olarak analiz et ve içgörüler sun. Analizinde agent'ın güçlü yönlerini, gelişim alanlarını veya dikkat çeken herhangi bir eğilimi belirt. Veriler:\n
+                - Toplam Vaka Sayısı: ${totalCases}
+                - Toplam Kazanç: ${totalAmount.toFixed(2)} TL
+                - Vaka Başına Ortalama Kazanç: ${averageAmountPerCase.toFixed(2)} TL
+                - Çalıştığı Benzersiz Hastaneler: ${uniqueHospitals.join(', ') || 'Yok'}
+                - Gördüğü Benzersiz Vakalar/Tanılar: ${uniqueDiagnoses.join(', ') || 'Yok'}
+
+                Bu verileri yorumlayarak, agent'ın genel performansına dair kısa ve bilgilendirici bir rapor oluştur.`;
+
+                let chatHistory = [{ role: "user", parts: [{ text: prompt }] }];
+
+                const payload = { contents: chatHistory };
+                const apiKey = "AIzaSyDupbImeGQm3DfSukdyCqcU9GlgCfTrf1c"; // Sizin Gemini API anahtarınız
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                const response = await exponentialBackoffFetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                if (result.candidates && result.candidates.length > 0 &&
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    const analysis = result.candidates[0].content.parts[0].text;
+
+                    // Populate Agent Details Table
+                    agentDetailsTable.innerHTML = '';
+                    const details = [
+                        { metric: 'Toplam Vaka Sayısı', value: totalCases },
+                        { metric: 'Toplam Kazanç', value: `${totalAmount.toFixed(2)} TL` },
+                        { metric: 'Vaka Başına Ortalama Kazanç', value: `${averageAmountPerCase.toFixed(2)} TL` },
+                        { metric: 'Çalıştığı Benzersiz Hastaneler', value: uniqueHospitals.join(', ') || 'Yok' },
+                        { metric: 'Gördüğü Benzersiz Vakalar/Tanılar', value: uniqueDiagnoses.join(', ') || 'Yok' }
+                    ];
+                    details.forEach(item => {
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `<td class="py-2 text-left">${item.metric}</td><td class="py-2 text-right">${item.value}</td>`;
+                        agentDetailsTable.appendChild(tr);
+                    });
+
+                    // Render Agent Hospital Amount Chart
+                    // Aggregate hospital amounts for this specific agent
+                    const agentHospitalAmounts = {};
+                    agentData.forEach(row => {
+                        const hospital = row['HASTANE'];
+                        const amount = parseFloat(row['TUTAR']) || 0;
+                        if (hospital) {
+                            agentHospitalAmounts[hospital] = (agentHospitalAmounts[hospital] || 0) + amount;
+                        }
+                    });
+                    const agentHospitalLabels = Object.keys(agentHospitalAmounts);
+                    const agentHospitalData = Object.values(agentHospitalAmounts);
+
+                    if (agentHospitalAmountChartInstance) agentHospitalAmountChartInstance.destroy();
+                    agentHospitalAmountChartInstance = new Chart(agentHospitalAmountChartCtx, {
+                        type: 'bar',
+                        data: {
+                            labels: agentHospitalLabels,
+                            datasets: [{
+                                label: 'Toplam Tutar (TL)',
+                                data: agentHospitalData,
+                                backgroundColor: 'rgba(255, 255, 0, 0.6)', // Neon yellow
+                                borderColor: 'rgba(255, 255, 0, 1)',
+                                borderWidth: 1
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            scales: {
+                                y: {
+                                    beginAtZero: true,
+                                    ticks: { color: '#e6edf3' },
+                                    grid: { color: 'rgba(255,255,255,0.1)' }
+                                },
+                                x: {
+                                    ticks: { color: '#e6edf3' },
+                                    grid: { color: 'rgba(255,255,255,0.1)' }
+                                }
+                            },
+                            plugins: {
+                                legend: { labels: { color: '#e6edf3' } }
+                            }
+                        }
+                    });
+
+                    agentAnalysisTitle.textContent = `${agentName} Agent Analizi`;
+                    geminiAgentAnalysisText.textContent = analysis;
+                    agentAnalysisModal.classList.remove('hidden'); // Show agent analysis modal
+
+                } else {
+                    // Daha detaylı hata mesajı ve konsol çıktısı
+                    console.error("Gemini API'den beklenmedik yanıt yapısı veya boş adaylar:", result);
+                    showMessage("Agent performansı analizi alınamadı. Lütfen daha sonra tekrar deneyin veya farklı bir agent seçin.");
+                }
+            } catch (error) {
+                console.error("Agent performansı analizi alınırken hata oluştu:", error);
+                showMessage("Agent performansı analizi alınırken bir hata oluştu: " + error.message);
+            } finally {
+                hideLoading();
+            }
+        }
+
+        /**
+         * Toggles full screen mode for the document.
+         */
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => {
+                    console.error(`Tam ekran moduna geçilemedi: ${err.message} (${err.name})`);
+                    showMessage(`Tam ekran moduna geçilemedi: ${err.message}`);
+                });
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+
+        // --- Event Listeners ---
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initializeLocalData(); // Initialize with local data instead of Firebase
+            renderTableHeaders();
+            populateFilterColumns();
+
+            // Button click listeners
+            addRowBtn.addEventListener('click', openAddModal);
+
+            // Import/Export buttons
+            importCsvBtn.addEventListener('click', () => importCsvInput.click());
+            importCsvInput.addEventListener('change', handleImportCsv);
+            importXlsxBtn.addEventListener('click', () => importXlsxInput.click());
+            importXlsxInput.addEventListener('change', handleImportXlsx);
+            exportCsvBtn.addEventListener('click', handleExportCsv);
+            exportXlsxBtn.addEventListener('click', handleExportXlsx);
+            exportPdfBtn.addEventListener('click', handleExportPdf);
+
+            summarizeDataBtn.addEventListener('click', summarizeData);
+            openInvoiceRecognitionBtn.addEventListener('click', openInvoiceRecognitionModal);
+            fullscreenBtn.addEventListener('click', toggleFullScreen);
+
+            // Filter listeners
+            applyFilterBtn.addEventListener('click', applyFiltersAndSort);
+            clearFilterBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                filterColumnSelect.value = '';
+                filterValueInput.value = '';
+                currentSortColumn = null; // Also clear sorting
+                applyFiltersAndSort();
+            });
+
+            // Main Data Modal event listeners
+            dataForm.addEventListener('submit', handleFormSubmit);
+            cancelModalBtn.addEventListener('click', () => dataModal.classList.add('hidden'));
+            closeMessageModalBtn.addEventListener('click', hideMessage);
+
+            // Invoice Recognition Modal event listeners
+            processInvoiceBtn.addEventListener('click', processInvoiceForCaseRecognition);
+            cancelInvoiceRecognitionBtn.addEventListener('click', () => invoiceRecognitionModal.classList.add('hidden'));
+
+            // Summary Modal event listener
+            closeSummaryModalBtn.addEventListener('click', () => summaryModal.classList.add('hidden'));
+
+            // Agent Analysis Modal event listener
+            closeAgentAnalysisModalBtn.addEventListener('click', () => agentAnalysisModal.classList.add('hidden'));
+
+            // Bulk Invoice Results Modal event listener
+            closeBulkResultsModalBtn.addEventListener('click', () => bulkInvoiceResultsModal.classList.add('hidden'));
+
+            // Live filtering for search and filter inputs
+            searchInput.addEventListener('input', applyFiltersAndSort);
+            filterValueInput.addEventListener('input', applyFiltersAndSort);
+            filterColumnSelect.addEventListener('change', applyFiltersAndSort); // FIX: Corrected to call applyFiltersAndSort
+        });
+    </script>
+</body>
+</html>
